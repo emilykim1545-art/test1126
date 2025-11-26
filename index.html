@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>구구단 산성비 게임</title>
+    <style>
+        /* --- 1. 스타일 (디자인) --- */
+        body {
+            margin: 0;
+            background-color: #222;
+            color: white;
+            font-family: 'Malgun Gothic', sans-serif;
+            overflow: hidden; /* 스크롤 방지 */
+            display: flex;
+            justify_content: center;
+            align-items: center;
+            height: 100vh;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100%;
+            max-width: 600px; /* 모바일/PC 겸용 크기 */
+            height: 80vh;
+            background-color: #000;
+            border: 4px solid #333;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 0 20px rgba(0, 255, 0, 0.2);
+        }
+
+        /* 상단 정보창 (점수, 생명) */
+        #header {
+            display: flex;
+            justify-content: space-between;
+            padding: 15px;
+            background-color: #333;
+            font-size: 1.2rem;
+            font-weight: bold;
+            z-index: 10;
+        }
+
+        .heart { color: #ff4d4d; }
+        .score { color: #4dff4d; }
+
+        /* 떨어지는 문제들 */
+        .problem {
+            position: absolute;
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: white;
+            white-space: nowrap;
+            user-select: none;
+        }
+
+        /* 하단 입력창 영역 */
+        #input-area {
+            position: absolute;
+            bottom: 0;
+            width: 100%;
+            height: 60px;
+            background-color: #333;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #answer-input {
+            width: 80%;
+            height: 40px;
+            font-size: 1.5rem;
+            text-align: center;
+            border: none;
+            border-radius: 5px;
+            outline: none;
+        }
+
+        /* 게임 오버 / 시작 화면 */
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 20;
+        }
+
+        #overlay h1 { font-size: 3rem; margin-bottom: 20px; color: #4dff4d; }
+        #overlay p { font-size: 1.5rem; margin-bottom: 30px; }
+        
+        button {
+            padding: 15px 30px;
+            font-size: 1.2rem;
+            background-color: #4dff4d;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: 0.2s;
+        }
+        button:hover { background-color: #33ff33; transform: scale(1.05); }
+
+        /* 산성비 수위 (바닥에 닿았을 때 효과용 - 선택 사항) */
+        .danger-line {
+            position: absolute;
+            bottom: 60px;
+            width: 100%;
+            height: 2px;
+            background-color: red;
+            opacity: 0.5;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <!-- 상단 점수판 -->
+        <div id="header">
+            <span>점수: <span id="score-val" class="score">0</span></span>
+            <span>생명: <span id="lives-val" class="heart">❤❤❤</span></span>
+        </div>
+
+        <!-- 게임 영역 (문제들이 생성되는 곳) -->
+        <div id="game-board"></div>
+        <div class="danger-line"></div>
+
+        <!-- 입력창 -->
+        <div id="input-area">
+            <input type="number" id="answer-input" placeholder="정답 입력" autocomplete="off">
+        </div>
+
+        <!-- 시작/종료 오버레이 -->
+        <div id="overlay">
+            <h1>구구단 산성비</h1>
+            <p id="final-score-text">준비되셨나요?</p>
+            <button onclick="startGame()">게임 시작</button>
+        </div>
+    </div>
+
+    <script>
+        /* --- 2. 자바스크립트 (게임 로직) --- */
+        
+        const gameBoard = document.getElementById('game-board');
+        const inputField = document.getElementById('answer-input');
+        const scoreDisplay = document.getElementById('score-val');
+        const livesDisplay = document.getElementById('lives-val');
+        const overlay = document.getElementById('overlay');
+        const finalScoreText = document.getElementById('final-score-text');
+
+        let score = 0;
+        let lives = 3;
+        let gameInterval;
+        let spawnInterval;
+        let problems = []; // 현재 화면에 있는 문제 객체들 관리
+        let speed = 2; // 떨어지는 속도
+        let isPlaying = false;
+
+        // 게임 시작 함수
+        function startGame() {
+            // 변수 초기화
+            score = 0;
+            lives = 3;
+            speed = 1.5; // 초기 속도
+            problems = [];
+            
+            // 화면 초기화
+            gameBoard.innerHTML = ''; 
+            updateUI();
+            overlay.style.display = 'none';
+            inputField.value = '';
+            inputField.focus();
+            isPlaying = true;
+
+            // 게임 루프 시작 (60fps 부드러운 움직임)
+            gameInterval = setInterval(updateGame, 20);
+            
+            // 문제 생성 타이머 (1.5초마다 생성)
+            spawnInterval = setInterval(createProblem, 1500);
+        }
+
+        // 문제 생성 함수
+        function createProblem() {
+            if (!isPlaying) return;
+
+            const a = Math.floor(Math.random() * 8) + 2; // 2~9
+            const b = Math.floor(Math.random() * 9) + 1; // 1~9
+            const answer = a * b;
+
+            const div = document.createElement('div');
+            div.className = 'problem';
+            div.innerText = `${a} x ${b}`;
+            
+            // 랜덤 위치 (화면 너비 내에서)
+            const maxLeft = gameBoard.offsetWidth - 80; // 글자 크기 고려
+            const randomLeft = Math.floor(Math.random() * maxLeft);
+            
+            div.style.left = randomLeft + 'px';
+            div.style.top = '0px';
+            
+            // 랜덤 색상
+            const colors = ['#FFD700', '#00FFFF', '#FF69B4', '#ADFF2F', '#FFFFFF'];
+            div.style.color = colors[Math.floor(Math.random() * colors.length)];
+
+            gameBoard.appendChild(div);
+
+            // 배열에 저장 (DOM요소와 정답, 위치 정보)
+            problems.push({
+                element: div,
+                answer: answer,
+                y: 0
+            });
+        }
+
+        // 게임 업데이트 (매 프레임 실행)
+        function updateGame() {
+            const boardHeight = gameBoard.offsetHeight;
+
+            // 문제들 아래로 이동
+            for (let i = 0; i < problems.length; i++) {
+                let p = problems[i];
+                p.y += speed;
+                p.element.style.top = p.y + 'px';
+
+                // 바닥에 닿았는지 확인
+                if (p.y > boardHeight - 30) {
+                    // 생명 감소
+                    lives--;
+                    updateUI();
+                    
+                    // 화면에서 제거
+                    p.element.remove();
+                    problems.splice(i, 1);
+                    i--; // 인덱스 조정
+
+                    // 게임 오버 체크
+                    if (lives <= 0) {
+                        gameOver();
+                    }
+                }
+            }
+        }
+
+        // 정답 입력 감지
+        inputField.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') {
+                const userAnswer = parseInt(inputField.value);
+                let matched = false;
+
+                // 정답 확인
+                for (let i = 0; i < problems.length; i++) {
+                    if (problems[i].answer === userAnswer) {
+                        // 정답!
+                        score += 10;
+                        
+                        // 난이도 상승 (50점마다 속도 증가)
+                        if(score % 50 === 0) speed += 0.2;
+
+                        updateUI();
+                        
+                        // 화면 제거 효과
+                        problems[i].element.style.transform = "scale(1.5)";
+                        problems[i].element.style.opacity = "0";
+                        
+                        const target = problems[i].element;
+                        setTimeout(() => target.remove(), 200); // 0.2초 뒤 완전 삭제
+
+                        problems.splice(i, 1); // 배열에서 제거
+                        matched = true;
+                        break; // 한 번에 하나만 제거
+                    }
+                }
+
+                inputField.value = ''; // 입력창 비우기
+            }
+        });
+
+        // UI 업데이트
+        function updateUI() {
+            scoreDisplay.innerText = score;
+            let heartString = "";
+            for(let i=0; i<lives; i++) heartString += "❤";
+            livesDisplay.innerText = heartString;
+        }
+
+        // 게임 오버 처리
+        function gameOver() {
+            isPlaying = false;
+            clearInterval(gameInterval);
+            clearInterval(spawnInterval);
+            
+            finalScoreText.innerText = `최종 점수: ${score}점`;
+            overlay.style.display = 'flex';
+            document.querySelector("button").innerText = "다시 하기";
+        }
+    </script>
+</body>
+</html>
